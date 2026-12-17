@@ -60,7 +60,8 @@ docker/                 ← Dockerfile, docker-entrypoint.sh (PUID/PGID+gosu), c
 tests/                  ← pytest + fixtures/ (real-bank sample CSVs)
 │                         integration/ = contract tests vs. real PocketLog
 .github/workflows/      ← test.yml (PR/reusable), dev.yml (:dev), build.yml
-                          (release), contract.yml (nightly :latest/:dev drift)
+                          (release + rebuild), image-freshness.yml (security
+                          rebuilds), contract.yml (nightly :latest/:dev drift)
 ```
 
 ## Runtime layout (container)
