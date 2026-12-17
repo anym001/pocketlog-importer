@@ -1,16 +1,46 @@
 name: build
 
+# Release = tag push `vX.Y.Z` on main (:X.Y.Z + :latest + GitHub release).
+#
+# workflow_dispatch with VERSION rebuilds an existing release tag on a fresh
+# base image (python:3.14-slim, Debian security updates). image-freshness.yml
+# dispatches it with REBUILD=true when the base image was refreshed upstream
+# or security updates are pending in the published image.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      VERSION:
+        description: "Release tag to (re)build, e.g. v0.3.3 (empty: the selected tag ref)"
+        required: false
+        type: string
+      LATEST:
+        description: "Also tag the image as latest"
+        required: false
+        type: boolean
+        default: true
+      REBUILD:
+        description: "Rebuild of an existing release (skips tests and the GitHub release)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ inputs.VERSION || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
+  # Skipped when a tag is rebuilt via VERSION: the reusable workflow checks
+  # out the dispatching branch, not the tag, and the tag's code already passed
+  # at release time.
   tests:
+    if: github.event_name == 'push' || !inputs.VERSION
     uses: ./.github/workflows/test.yml
 
   release:
     needs: tests
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     runs-on: ubuntu-latest
     # Write scopes live on the release job only, never workflow-wide, so the
     # reusable `tests` call above runs read-only.
@@ -19,10 +49,30 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.VERSION || github.ref }}
       - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.VERSION }}
         run: |
-          NEW_TAG="${GITHUB_REF#refs/tags/}"
-          echo "version=${NEW_TAG#v}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            NEW_TAG="$INPUT_VERSION"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            NEW_TAG="${GITHUB_REF#refs/tags/}"
+          else
+            echo "::error::Set VERSION or run the workflow on a tag ref"; exit 1
+          fi
+          {
+            echo "new_tag=${NEW_TAG}"
+            echo "version=${NEW_TAG#v}"
+            echo "revision=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+      # Base image name + platform digest + apt-upgrade flag as OCI labels;
+      # image-freshness.yml compares them against the registry.
+      - id: base
+        uses: anym001/ci-workflows/actions/base-image@fa13fb0992426e35016b03ad51f14402243b0dd8 # v1.0.0
+        with:
+          dockerfile: docker/Dockerfile
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -38,19 +88,25 @@ jobs:
           context: .
           file: docker/Dockerfile
           push: true
+          # `latest` is left out when a rebuild targets an older release.
           tags: |
-            ghcr.io/${{ github.repository_owner }}/pocketlog-importer:latest
             ghcr.io/${{ github.repository_owner }}/pocketlog-importer:${{ steps.version.outputs.version }}
-            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/pocketlog-importer:latest
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/pocketlog-importer:${{ steps.version.outputs.version }}
+            ${{ (github.event_name == 'push' || inputs.LATEST) && format('ghcr.io/{0}/pocketlog-importer:latest', github.repository_owner) || '' }}
+            ${{ (github.event_name == 'push' || inputs.LATEST) && format('docker.io/{0}/pocketlog-importer:latest', secrets.DOCKERHUB_USERNAME) || '' }}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
+            ${{ steps.base.outputs.labels }}
           build-args: |
             APP_VERSION=${{ steps.version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Always pull the current base and skip the layer cache, so a
+          # release or rebuild never reuses a stale apt layer.
+          pull: true
+          no-cache: true
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        if: ${{ !inputs.REBUILD }}
         with:
+          tag_name: ${{ steps.version.outputs.new_tag }}
           generate_release_notes: true
