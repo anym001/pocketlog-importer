@@ -81,16 +81,16 @@ Three equivalent ways to run the pipeline:
 | On demand | `docker exec pocketlog-importer pocketlog-import --once` |
 | Test | `... pocketlog-import --once --dry-run` |
 
-The `--once` path is ideal for **Unraid User Scripts**. A file lock prevents a
-manual run from overlapping with a scheduler tick.
+The `--once` path is ideal for an external scheduler, such as a cron job on the
+host. A file lock prevents a manual run from overlapping with a scheduler tick.
 
 ### Container health
 
 Every run (idle ones included) touches a heartbeat file. The image's
 `HEALTHCHECK` runs `pocketlog-import --healthcheck`, which reports unhealthy
 once the heartbeat is older than ~2 cron intervals — so a wedged scheduler
-shows up directly in `docker ps` / the Unraid dashboard instead of going
-unnoticed. The threshold adapts to `schedule.cron` automatically.
+shows up directly in `docker ps` instead of going unnoticed. The threshold
+adapts to `schedule.cron` automatically.
 
 ## Configuration
 
