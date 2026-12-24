@@ -188,7 +188,7 @@ adapts to `schedule.cron` automatically.
 Bug reports and pull requests are welcome, pull requests always against `dev`. Start
 with [CONTRIBUTING.md](https://github.com/anym001/pocketlog-importer/blob/HEAD/CONTRIBUTING.md).
 Please report security issues privately, as described in
-[SECURITY.md](https://github.com/anym001/pocketlog-importer/blob/HEAD/SECURITY.md).
+[SECURITY.md](https://github.com/anym001/.github/blob/HEAD/SECURITY.md).
 
 ## License
 

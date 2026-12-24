@@ -91,6 +91,7 @@ to PUID/PGID and drops via gosu.
 
 ## Conventions
 - **English everywhere** (code, comments, docs, commits, logs).
+- **README:** follow the [README style](https://github.com/anym001/.github/blob/HEAD/docs/readme-style.md); CI checks it.
 - Python (version pinned in `docker/Dockerfile`); `ruff` lint+format
   (`ruff.toml`, line 88, select E/W/F/I/UP/B).
 - Pure helpers in `parsing.py` (data-in, no I/O) — unit-tested. I/O/orchestration
