@@ -1,4 +1,7 @@
-# PocketLog Importer
+<h1>
+  <img src="https://raw.githubusercontent.com/anym001/pocketlog/HEAD/frontend/icons/icon-192.png" alt="" width="42" height="42" align="top">
+  PocketLog Importer
+</h1>
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/anym001/pocketlog-importer/test.yml?label=Tests)](https://github.com/anym001/pocketlog-importer/actions/workflows/test.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://github.com/anym001/pocketlog-importer/blob/HEAD/LICENSE)
@@ -6,40 +9,26 @@
 [![GHCR](https://img.shields.io/badge/GHCR-pocketlog--importer-2496ED?logo=docker&logoColor=white)](https://github.com/anym001/pocketlog-importer/pkgs/container/pocketlog-importer)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-pocketlog--importer-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/anym001/pocketlog-importer)
 
-A small Docker container that turns bank CSV exports (**easybank**, **dadat**)
-into [PocketLog](https://github.com/anym001/pocketlog) transactions. You drop a
-CSV into a folder, a rules whitelist decides what gets imported (description,
-category, tags), and the result is pushed to PocketLog via its CSV import API.
+**Get your bank transactions into PocketLog without typing them in.** Drop a CSV
+export from easybank or dadat into a folder. PocketLog Importer picks out the bookings
+you have rules for, adds description, category and tags, and sends them to
+[PocketLog](https://github.com/anym001/pocketlog).
 
-Images are published to **GHCR** and **Docker Hub** — use whichever you prefer
-(`image:` in your compose file):
+## Features
 
-```
-ghcr.io/anym001/pocketlog-importer:<tag>
-anym001/pocketlog-importer:<tag>      # Docker Hub
-```
+- **Automatic:** checks the input folder on a schedule, or whenever you start a run
+- **Your rules decide:** only bookings that match a rule are imported, everything else
+  is written to a separate file for review
+- **No duplicates:** importing the same file twice doesn't create bookings twice
+- **Dry run:** see the result before anything reaches PocketLog
+- **Notifications (optional):** via PushBits or Gotify, without any booking data
 
-## How it works
+## Requirements
 
-```
-bank export ─▶ /data/input ─▶ parse ─▶ rules.yaml (whitelist) ─▶ /data/output ─▶ PocketLog API
-                                            │
-                                            └─ no match ─▶ <bank>.unmatched.csv (review)
-```
-
-1. The container runs an **internal scheduler** (cron, default hourly).
-2. Each `*.csv` in `/data/input` is auto-detected (easybank / dadat), parsed and
-   normalised (amount always positive, direction in `type`).
-3. Every booking is matched against `rules.yaml` (regex, case-insensitive,
-   first match wins). **A booking that matches no rule is dropped** — only
-   curated bookings reach PocketLog. Dropped bookings are written to a
-   `*.unmatched.csv` for review so you can add a rule later.
-4. Matched bookings are written to `/data/output/<bank>-<ts>.csv` and imported
-   via `POST /api/import/csv`. PocketLog deduplicates, so re-runs are safe.
-   Transient API failures (network errors, 5xx, 429) are retried with
-   exponential backoff before a file counts as failed.
-5. The processed original is moved to `/data/processed/`. Files that fail to
-   parse or import go to `/data/failed/`.
+- A running [PocketLog](https://github.com/anym001/pocketlog) and an API key with the
+  `import` scope
+- Docker with Compose
+- CSV exports from a [supported bank](#supported-banks)
 
 ## Quick start
 
@@ -63,7 +52,7 @@ bank export ─▶ /data/input ─▶ parse ─▶ rules.yaml (whitelist) ─▶
    docker exec pocketlog-importer pocketlog-import --once
    ```
 
-### Try it safely first (dry-run)
+### Dry run first
 
 `--dry-run` writes the output CSVs but does **not** import anything:
 
@@ -71,26 +60,8 @@ bank export ─▶ /data/input ─▶ parse ─▶ rules.yaml (whitelist) ─▶
 docker exec pocketlog-importer pocketlog-import --once --dry-run
 ```
 
-## Triggering
-
-Three equivalent ways to run the pipeline:
-
-| Method | Command |
-|---|---|
-| Automatic | internal scheduler (`schedule.cron` in `config.yaml`) |
-| On demand | `docker exec pocketlog-importer pocketlog-import --once` |
-| Test | `... pocketlog-import --once --dry-run` |
-
-The `--once` path is ideal for **Unraid User Scripts**. A file lock prevents a
-manual run from overlapping with a scheduler tick.
-
-### Container health
-
-Every run (idle ones included) touches a heartbeat file. The image's
-`HEALTHCHECK` runs `pocketlog-import --healthcheck`, which reports unhealthy
-once the heartbeat is older than ~2 cron intervals — so a wedged scheduler
-shows up directly in `docker ps` / the Unraid dashboard instead of going
-unnoticed. The threshold adapts to `schedule.cron` automatically.
+The image is also on Docker Hub as `anym001/pocketlog-importer`. For production, pin a
+fixed `X.Y.Z` tag.
 
 ## Configuration
 
@@ -135,7 +106,7 @@ notifications carry only counters and filenames — no booking data.
 Notification delivery is best-effort: a failed push is logged and never
 affects the import itself.
 
-## Environment variables
+### Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -149,7 +120,7 @@ affects the import itself.
 | `LOG_FILE_MAX_BYTES` | `1048576` | Rotation size |
 | `LOG_FILE_BACKUPS` | `5` | Rotated copies kept |
 
-## Volumes
+### Volumes
 
 | Path | Contents |
 |---|---|
@@ -169,39 +140,64 @@ affects the import itself.
 Adding a bank = a new parser in `pocketlog_importer/parsers/` (implement `sniff` +
 `parse`) registered in `parsers/__init__.py`.
 
-## Development
+## How it works
 
-```sh
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt && pip install -e .
+```
+bank export ─▶ /data/input ─▶ parse ─▶ rules.yaml (whitelist) ─▶ /data/output ─▶ PocketLog API
+                                            │
+                                            └─ no match ─▶ <bank>.unmatched.csv (review)
 ```
 
-Lint and test commands (= CI) and the branching/release flow are in
-[`CONTRIBUTING.md`](https://github.com/anym001/pocketlog-importer/blob/HEAD/CONTRIBUTING.md).
+1. The container runs an **internal scheduler** (cron, default hourly).
+2. Each `*.csv` in `/data/input` is auto-detected (easybank / dadat), parsed and
+   normalised (amount always positive, direction in `type`).
+3. Every booking is matched against `rules.yaml` (regex, case-insensitive,
+   first match wins). **A booking that matches no rule is dropped** — only
+   curated bookings reach PocketLog. Dropped bookings are written to a
+   `*.unmatched.csv` for review so you can add a rule later.
+4. Matched bookings are written to `/data/output/<bank>-<ts>.csv` and imported
+   via `POST /api/import/csv`. PocketLog deduplicates, so re-runs are safe.
+   Transient API failures (network errors, 5xx, 429) are retried with
+   exponential backoff before a file counts as failed.
+5. The processed original is moved to `/data/processed/`. Files that fail to
+   parse or import go to `/data/failed/`.
 
-### Contract tests
+## Triggering
 
-`tests/integration/` runs the real pipeline against a real PocketLog container
-and pins the import API contract (round-trip, dedup idempotency, per-row error
-format, auth scopes). Requires Docker; excluded from the default `pytest -q`
-run:
+Three equivalent ways to run the pipeline:
 
-```sh
-pytest -m integration                                          # released image
-POCKETLOG_IMAGE=ghcr.io/anym001/pocketlog:dev pytest -m integration
-```
+| Method | Command |
+|---|---|
+| Automatic | internal scheduler (`schedule.cron` in `config.yaml`) |
+| On demand | `docker exec pocketlog-importer pocketlog-import --once` |
+| Test | `... pocketlog-import --once --dry-run` |
 
-CI runs them on every PR against the released image, and nightly against
-`:latest` + `:dev` (`contract.yml`) to catch contract drift from the PocketLog
-side before it is released.
+The `--once` path is ideal for an external scheduler, such as a cron job on the
+host. A file lock prevents a manual run from overlapping with a scheduler tick.
+
+### Container health
+
+Every run (idle ones included) touches a heartbeat file. The image's
+`HEALTHCHECK` runs `pocketlog-import --healthcheck`, which reports unhealthy
+once the heartbeat is older than ~2 cron intervals — so a wedged scheduler
+shows up directly in `docker ps` instead of going unnoticed. The threshold
+adapts to `schedule.cron` automatically.
+
+## Contributing
+
+Bug reports and pull requests are welcome, pull requests always against `dev`. Start
+with [CONTRIBUTING.md](https://github.com/anym001/pocketlog-importer/blob/HEAD/CONTRIBUTING.md).
+Please report security issues privately, as described in
+[SECURITY.md](https://github.com/anym001/.github/blob/HEAD/SECURITY.md).
 
 ## License
 
-Licensed under the GNU Affero General Public License v3.0 or later
-(AGPL-3.0-or-later), the same license as the companion
-[`pocketlog`](https://github.com/anym001/pocketlog) project. See
-[`LICENSE`](https://github.com/anym001/pocketlog-importer/blob/HEAD/LICENSE) for the full text.
+[AGPL-3.0-or-later](https://github.com/anym001/pocketlog-importer/blob/HEAD/LICENSE). You may use, change
+and share PocketLog Importer. If you offer a modified version as a network service, you must
+publish its source code.
+
+Copyright (C) 2026 anym001
 
 ---
 
-Built with [Claude Code](https://claude.com/claude-code).
+Built with [Claude Code](https://claude.com/claude-code)
