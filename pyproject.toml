@@ -19,7 +19,7 @@ dependencies = [
     "httpx>=0.28,<1",
     "PyYAML>=6,<7",
     "pydantic>=2.10,<3",
-    "croniter>=3,<7",
+    "croniter>=3,<8",
 ]
 
 [project.scripts]

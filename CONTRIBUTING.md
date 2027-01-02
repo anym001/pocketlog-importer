@@ -36,7 +36,21 @@ no direct/force pushes) — a one-time GitHub setup.
 | `:latest` | latest release |
 | `:X.Y.Z` | versioned release |
 
+## Security rebuilds
+
+The latest release image is rebuilt in place when its base image is refreshed or Debian
+security updates are pending. How this works and how to start a rebuild by hand is described
+in [`ci-workflows`](https://github.com/anym001/ci-workflows#what-a-rebuild-does). The build workflow here is `build.yml`; changes to the workflows
+take effect from `main`, i.e. after the next release PR.
+
 ## Local checks
+
+Set up once:
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt && pip install -e .
+```
 
 Run before pushing — this is exactly what CI runs:
 
@@ -45,6 +59,22 @@ ruff check .
 ruff format --check .
 pytest -q
 ```
+
+### Contract tests
+
+`tests/integration/` runs the real pipeline against a real PocketLog container
+and pins the import API contract (round-trip, dedup idempotency, per-row error
+format, auth scopes). Requires Docker; excluded from the default `pytest -q`
+run:
+
+```sh
+pytest -m integration                                          # released image
+POCKETLOG_IMAGE=ghcr.io/anym001/pocketlog:dev pytest -m integration
+```
+
+CI runs them on every PR against the released image, and nightly against
+`:latest` + `:dev` (`contract.yml`) to catch contract drift from the PocketLog
+side before it is released.
 
 ## Conventions
 
